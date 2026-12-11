@@ -1,6 +1,6 @@
 name: CH-Quest
 main: com.ch.quest.CHQuest
-version: '2.0.0'
+version: '2.1.0'
 api-version: '1.21'
 author: chickenmu000
 description: NPC 대화 + 퀘스트 (MythicMobs NPC, 클라 모드 대화창)

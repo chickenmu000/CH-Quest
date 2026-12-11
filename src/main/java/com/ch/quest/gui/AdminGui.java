@@ -25,10 +25,9 @@ import java.util.function.Consumer;
  *
  * MAIN       퀘스트 목록 / 새 퀘스트 / NPC 관리
  * NPCS       NPC 목록 / 새 NPC
- * NPC        NPC 편집: 이름 · 몹 연결 · 첫 대사 · 이야기(선택지)
- * TOPICS     NPC 이야기 목록
- * QUEST      퀘스트 편집: 이름 · 설명 · NPC · 레벨 · 선행 · 반복 · 대사 · 목표 · 보상
- * OBJECTIVES 목표: 몬스터 처치 / 아이템 가져오기 / NPC 와 대화
+ * NPC        NPC 편집: 이름 · 몹 연결 · 기본 대사
+ * QUEST      퀘스트 편집: 이름 · NPC · 시작 대사 · 완료 대사 · 목표 · 보상 · 조건
+ * OBJECTIVES 목표: 몬스터 처치 / 아이템 가져오기
  * REWARDS    보상: 아이템(위 두 줄에 직접 넣기) · 골드 · 경험치 · 명령어
  * COMMANDS   보상 명령어
  * TEXT       대사 편집 (한 칸 = 한 장)
@@ -36,7 +35,7 @@ import java.util.function.Consumer;
  */
 public final class AdminGui implements InventoryHolder {
 
-    public enum Page { MAIN, NPCS, NPC, TOPICS, QUEST, OBJECTIVES, REWARDS, COMMANDS, TEXT, PICK_NPC, PICK_QUEST }
+    public enum Page { MAIN, NPCS, NPC, QUEST, OBJECTIVES, REWARDS, COMMANDS, TEXT, PICK_NPC, PICK_QUEST }
 
     public interface Action {
         void run(Player p, ClickType click);
@@ -75,7 +74,6 @@ public final class AdminGui implements InventoryHolder {
             case MAIN -> "&8퀘스트 관리";
             case NPCS -> "&8퀘스트 관리 - NPC";
             case NPC -> "&8NPC - " + T.plain(n.name);
-            case TOPICS -> "&8" + T.plain(n.name) + " - 이야기";
             case QUEST -> "&8퀘스트 - " + T.plain(q.name);
             case OBJECTIVES -> "&8" + T.plain(q.name) + " - 목표";
             case REWARDS -> "&8" + T.plain(q.name) + " - 보상";
@@ -150,7 +148,6 @@ public final class AdminGui implements InventoryHolder {
             case MAIN -> renderMain();
             case NPCS -> renderNpcs();
             case NPC -> renderNpc();
-            case TOPICS -> renderTopics();
             case QUEST -> renderQuest();
             case OBJECTIVES -> renderObjectives();
             case REWARDS -> renderRewards();
@@ -208,11 +205,13 @@ public final class AdminGui implements InventoryHolder {
         set(52, T.item(Material.VILLAGER_SPAWN_EGG, "&bNPC 관리", List.of("&7NPC: &f" + plugin.store().npcs().size() + "명", "", "&e클릭: 열기")),
                 (p, c) -> go(p, new AdminGui(plugin, Page.NPCS, null, null)));
         set(49, T.item(Material.KNOWLEDGE_BOOK, "&7사용법", List.of(
-                "&f1. &7NPC 관리 → 새 NPC → MythicMobs 몹 우클릭으로 연결",
-                "&f2. &7새 퀘스트 → 주는 NPC · 목표 · 보상 · 대사 설정",
-                "&f3. &7플레이어가 NPC 를 우클릭하면 대화창이 열려요",
+                "&f1. &7새 퀘스트 → 이름 입력",
+                "&f2. &7NPC 칸 우클릭 → MythicMobs 몹 우클릭 (NPC 자동 등록)",
+                "&f3. &7시작 대사 · 목표 · 보상 · 완료 대사",
+                "&f4. &7플레이어가 NPC 우클릭 → 대사 → [수락] [거절]",
                 "",
-                "&7대사 줄바꿈: &f\\n  &7플레이어 이름: &f{player}",
+                "&7대사는 &f|&7 로 장을 나눠 한 번에 입력해요.",
+                "&7줄바꿈: &f\\n  &7플레이어 이름: &f{player}",
                 "&7모든 변경은 바로 저장돼요.")), null);
     }
 
@@ -231,7 +230,7 @@ public final class AdminGui implements InventoryHolder {
         list(ns, n -> T.item(n.mob.isEmpty() ? Material.ARMOR_STAND : Material.PLAYER_HEAD, "&f" + n.name, List.of(
                 "&8ID: " + n.id,
                 "&7연결된 몹: &f" + (n.mob.isEmpty() ? "&c없음" : n.mob),
-                "&7대사: &f" + n.greeting.size() + "장  &7이야기: &f" + n.topics.size() + "개",
+                "&7기본 대사: &f" + n.greeting.size() + "장",
                 "", "&e클릭: 편집")), n -> (p, c) -> go(p, new AdminGui(plugin, Page.NPC, null, n)));
         set(46, T.item(Material.VILLAGER_SPAWN_EGG, "&a새 NPC", List.of("&7클릭 후 채팅에 NPC 이름 입력", "&8(대화창에 나오는 이름, & 색코드 가능)")),
                 (p, c) -> ask(p, "&f새 NPC 이름을 입력하세요. &7(예: &6리나&7)", text -> {
@@ -241,8 +240,11 @@ public final class AdminGui implements InventoryHolder {
                     n.name = text;
                     plugin.store().npcs().put(id, n);
                     plugin.store().saveNpcs();
-                    plugin.msg(p, "NPC 를 만들었어요. 이제 &e몹 연결&f 을 눌러 MythicMobs 몹과 연결하세요.");
-                    Bukkit.getScheduler().runTask(plugin, () -> new AdminGui(plugin, Page.NPC, null, n).open(p));
+                    plugin.msg(p, "NPC 를 만들었어요. &eNPC 로 쓸 몹을 우클릭하세요. &7(30초)");
+                    Bukkit.getScheduler().runTask(plugin, () -> {
+                        p.closeInventory();
+                        plugin.listener().startLink(p, ent -> linkMob(p, n, ent));
+                    });
                 }));
         backButton(() -> {});
         actions.put(45, (p, c) -> toMain(p).run());
@@ -273,19 +275,13 @@ public final class AdminGui implements InventoryHolder {
                     plugin.msg(p, "&eNPC 로 쓸 몹을 우클릭하세요. &7(30초)");
                     plugin.listener().startLink(p, ent -> linkMob(p, n, ent));
                 });
-        set(14, T.item(Material.WRITABLE_BOOK, "&e첫 대사 &f" + n.greeting.size() + "장", preview(n.greeting)),
-                (p, c) -> go(p, text(plugin, T.plain(n.name) + " 첫 대사", n.greeting, null, n,
-                        () -> new AdminGui(plugin, Page.NPC, null, n).open(p))));
-        set(16, T.item(Material.BOOKSHELF, "&e이야기 (선택지) &f" + n.topics.size() + "개", List.of(
-                        "&7대화 중에 고를 수 있는 이야기", "&7(대화만 하는 NPC 용)", "", "&e클릭: 편집")),
-                (p, c) -> go(p, new AdminGui(plugin, Page.TOPICS, null, n)));
-
+        textButton(14, "&e기본 대사", "&8줄 퀘스트가 없을 때 하는 말", n.greeting, T.plain(n.name) + " 기본 대사",
+                null, n, p -> new AdminGui(plugin, Page.NPC, null, n).open(p));
         List<String> qlore = new ArrayList<>();
         for (Quest q : plugin.store().quests().values()) {
-            if (q.npc.equals(n.id)) qlore.add("&6주는 퀘스트 &f" + T.plain(q.name));
-            else if (q.endNpc().equals(n.id)) qlore.add("&a보고받는 퀘스트 &f" + T.plain(q.name));
+            if (q.npc.equals(n.id)) qlore.add("&6퀘스트 &f" + T.plain(q.name));
         }
-        if (qlore.isEmpty()) qlore.add("&7없음 (퀘스트 편집에서 이 NPC 를 고르세요)");
+        if (qlore.isEmpty()) qlore.add("&7없음");
         set(31, T.item(Material.MAP, "&7이 NPC 의 퀘스트", qlore), null);
 
         set(53, T.item(Material.BARRIER, "&cNPC 삭제", List.of("&7쉬프트+우클릭으로 삭제")), (p, c) -> {
@@ -315,123 +311,84 @@ public final class AdminGui implements InventoryHolder {
         new AdminGui(plugin, Page.NPC, null, n).open(p);
     }
 
-    private void renderTopics() {
-        Npc n = npc;
-        for (int i = 0; i < Math.min(45, n.topics.size()); i++) {
-            Npc.Topic t = n.topics.get(i);
-            List<String> lore = new ArrayList<>(preview(t.pages));
-            lore.add("&e좌클릭: 대사 편집");
-            lore.add("&e우클릭: 선택지 글 바꾸기");
-            lore.add("&c쉬프트+우클릭: 삭제");
-            int idx = i;
-            set(i, T.item(Material.PAPER, "&f" + t.label, lore), (p, c) -> {
-                if (c == ClickType.SHIFT_RIGHT) {
-                    n.topics.remove(idx);
-                    plugin.store().saveNpcs();
-                    refresh();
-                } else if (c.isRightClick()) {
-                    ask(p, "&f선택지 글을 입력하세요.", text -> {
-                        t.label = text;
-                        plugin.store().saveNpcs();
-                    });
-                } else {
-                    go(p, text(plugin, T.plain(t.label), t.pages, null, n,
-                            () -> new AdminGui(plugin, Page.TOPICS, null, n).open(p)));
-                }
-            });
-        }
-        set(49, T.item(Material.LIME_DYE, "&a이야기 추가", List.of("&7클릭 후 선택지 글 입력", "&8예: 이 마을은 어떤 곳이야?")),
-                (p, c) -> ask(p, "&f선택지 글을 입력하세요.", text -> {
-                    n.topics.add(new Npc.Topic(text));
-                    plugin.store().saveNpcs();
-                }));
-        backButton(() -> {});
-        actions.put(45, (p, c) -> go(p, new AdminGui(plugin, Page.NPC, null, n)));
-    }
-
     // ------------------------------------------------------------------ 퀘스트
 
     private void renderQuest() {
         Quest q = quest;
-        Runnable reopen = () -> {};
         set(10, T.item(Material.NAME_TAG, "&e이름 &f" + q.name, List.of("&8ID: " + q.id, "", "&e클릭: 바꾸기")),
                 (p, c) -> ask(p, "&f새 퀘스트 이름을 입력하세요.", text -> {
                     q.name = text;
                     saveQ();
                 }));
-        set(11, T.item(Material.PAPER, "&e설명 &f" + q.description.size() + "줄", withHint(preview(q.description),
-                        "&8수락 전 대사가 비어 있으면 설명을 대신 보여줘요")),
-                (p, c) -> go(p, text(plugin, "설명", q.description, q, null, () -> back(p))));
         Npc giver = plugin.store().npc(q.npc);
-        set(12, T.item(Material.VILLAGER_SPAWN_EGG, "&e주는 NPC &f" + (giver == null ? "&c없음" : T.plain(giver.name)),
-                        List.of("", "&e클릭: 고르기")),
-                (p, c) -> go(p, pick(plugin, Page.PICK_NPC, q, null, id -> {
-                    q.npc = id;
-                    saveQ();
-                }, () -> back(p))));
-        Npc ender = plugin.store().npc(q.endNpc);
-        set(13, T.item(Material.EMERALD, "&e보고할 NPC &f" + (ender == null ? "&7주는 NPC 와 같음" : T.plain(ender.name)),
-                        List.of("&7목표를 다 채우고 돌아갈 NPC", "", "&e좌클릭: 고르기", "&e우클릭: 주는 NPC 와 같게")),
+        set(12, T.item(Material.VILLAGER_SPAWN_EGG, "&eNPC &f" + (giver == null ? "&c없음" : T.plain(giver.name)), List.of(
+                        "&7퀘스트를 주고, 완료도 이 NPC 에게 해요.",
+                        "",
+                        "&e좌클릭: 등록된 NPC 에서 고르기",
+                        "&e우클릭: 몹을 직접 우클릭해서 연결 &8(NPC 자동 등록)")),
                 (p, c) -> {
                     if (c.isRightClick()) {
-                        q.endNpc = "";
-                        saveQ();
-                        refresh();
+                        p.closeInventory();
+                        plugin.msg(p, "&e퀘스트를 줄 몹을 우클릭하세요. &7(30초)");
+                        plugin.listener().startLink(p, ent -> {
+                            Npc n = npcFromMob(p, ent);
+                            if (n == null) return;
+                            q.npc = n.id;
+                            saveQ();
+                            plugin.msg(p, "&aNPC 연결: &f" + T.plain(n.name));
+                            back(p);
+                        });
                         return;
                     }
                     go(p, pick(plugin, Page.PICK_NPC, q, null, id -> {
-                        q.endNpc = id;
+                        q.npc = id;
                         saveQ();
                     }, () -> back(p)));
                 });
-        set(14, T.item(Material.EXPERIENCE_BOTTLE, "&e레벨 제한 &f" + (q.level <= 0 ? "없음" : q.level),
-                        List.of("&7이 레벨 이상만 받을 수 있어요", "", "&e클릭: 숫자 입력 (0 = 없음)")),
-                (p, c) -> ask(p, "&f레벨을 입력하세요. &7(0 = 없음)", text -> {
-                    q.level = Math.max(0, Integer.parseInt(text.trim()));
-                    saveQ();
-                }));
-        Quest req = plugin.store().quest(q.requires);
-        set(15, T.item(Material.TRIPWIRE_HOOK, "&e선행 퀘스트 &f" + (req == null ? "없음" : T.plain(req.name)),
-                        List.of("&7이 퀘스트를 먼저 완료해야 받을 수 있어요", "", "&e좌클릭: 고르기", "&e우클릭: 없애기")),
-                (p, c) -> {
-                    if (c.isRightClick()) {
-                        q.requires = "";
-                        saveQ();
-                        refresh();
-                        return;
-                    }
-                    go(p, pick(plugin, Page.PICK_QUEST, q, null, id -> {
-                        q.requires = id.equals(q.id) ? "" : id;
-                        saveQ();
-                    }, () -> back(p)));
-                });
-        set(16, T.item(q.repeatable ? Material.CLOCK : Material.GRAY_DYE, "&e반복 퀘스트 " + (q.repeatable ? "&a켜짐" : "&7꺼짐"),
-                        List.of("&7켜면 완료한 뒤에도 다시 받을 수 있어요", "", "&e클릭: 바꾸기")),
-                (p, c) -> {
-                    q.repeatable = !q.repeatable;
-                    saveQ();
-                    refresh();
-                });
-
-        set(28, T.item(Material.WRITABLE_BOOK, "&6수락 전 대사 &f" + q.startTalk.size() + "장",
-                        withHint(preview(q.startTalk), "&8마지막 장에 [수락한다] [거절한다] 선택지")),
-                (p, c) -> go(p, text(plugin, "수락 전", q.startTalk, q, null, () -> back(p))));
-        set(29, T.item(Material.WRITABLE_BOOK, "&e진행 중 대사 &f" + q.progressTalk.size() + "장",
-                        withHint(preview(q.progressTalk), "&8목표를 다 못 채우고 말을 걸면")),
-                (p, c) -> go(p, text(plugin, "진행 중", q.progressTalk, q, null, () -> back(p))));
-        set(30, T.item(Material.WRITABLE_BOOK, "&a완료 대사 &f" + q.completeTalk.size() + "장",
-                        withHint(preview(q.completeTalk), "&8마지막 장에 [보상 받기] 선택지")),
-                (p, c) -> go(p, text(plugin, "완료", q.completeTalk, q, null, () -> back(p))));
+        textButton(14, "&6시작 대사", "&8마지막 장에 [수락한다] [거절한다]", q.startTalk, "시작 대사", q, null, this::back);
+        textButton(16, "&a완료 대사", "&8마지막 장에 [보상 받기]", q.completeTalk, "완료 대사", q, null, this::back);
 
         List<String> olore = new ArrayList<>();
         for (Quest.Objective o : q.objectives) olore.add("&7- &f" + plugin.quests().label(o) + " &7x" + plugin.quests().need(o));
         if (olore.isEmpty()) olore.add("&c목표가 없어요");
         olore.add("");
         olore.add("&e클릭: 편집");
-        set(32, T.item(Material.TARGET, "&b목표 &f" + q.objectives.size() + "개", olore),
+        set(29, T.item(Material.TARGET, "&b목표 &f" + q.objectives.size() + "개", olore),
                 (p, c) -> go(p, new AdminGui(plugin, Page.OBJECTIVES, q, null)));
-        set(33, T.item(Material.CHEST, "&6보상", rewardLore(q)),
+        set(31, T.item(Material.CHEST, "&6보상", rewardLore(q)),
                 (p, c) -> go(p, new AdminGui(plugin, Page.REWARDS, q, null)));
+
+        Quest req = plugin.store().quest(q.requires);
+        List<String> cond = new ArrayList<>();
+        cond.add("&7레벨: &f" + (q.level <= 0 ? "제한 없음" : q.level + " 이상"));
+        cond.add("&7선행 퀘스트: &f" + (req == null ? "없음" : T.plain(req.name)));
+        cond.add("&7반복: " + (q.repeatable ? "&a가능" : "&7한 번만"));
+        cond.add("");
+        cond.add("&e좌클릭: 레벨 입력 (0 = 없음)");
+        cond.add("&e우클릭: 선행 퀘스트 고르기");
+        cond.add("&e쉬프트+좌클릭: 반복 켜기/끄기");
+        cond.add("&e쉬프트+우클릭: 선행 퀘스트 없애기");
+        set(33, T.item(Material.COMPARATOR, "&d조건", cond), (p, c) -> {
+            if (c == ClickType.SHIFT_LEFT) {
+                q.repeatable = !q.repeatable;
+                saveQ();
+                refresh();
+            } else if (c == ClickType.SHIFT_RIGHT) {
+                q.requires = "";
+                saveQ();
+                refresh();
+            } else if (c.isRightClick()) {
+                go(p, pick(plugin, Page.PICK_QUEST, q, null, id -> {
+                    q.requires = id.equals(q.id) ? "" : id;
+                    saveQ();
+                }, () -> back(p)));
+            } else {
+                ask(p, "&f레벨을 입력하세요. &7(0 = 없음)", text -> {
+                    q.level = Math.max(0, Integer.parseInt(text.trim()));
+                    saveQ();
+                });
+            }
+        });
 
         set(53, T.item(Material.BARRIER, "&c퀘스트 삭제", List.of("&7쉬프트+우클릭으로 삭제", "&8진행 중인 플레이어는 목록에서 사라져요")), (p, c) -> {
             if (c != ClickType.SHIFT_RIGHT) return;
@@ -440,8 +397,61 @@ public final class AdminGui implements InventoryHolder {
             plugin.msg(p, "퀘스트를 지웠어요.");
             toMain(p).run();
         });
-        backButton(reopen);
+        backButton(() -> {});
         actions.put(45, (p, c) -> toMain(p).run());
+    }
+
+    /**
+     * 대사 버튼: 좌클릭 = 채팅으로 한 번에 (| 로 장 나누기), 우클릭 = 한 장씩 편집
+     */
+    private void textButton(int slot, String title, String hint, List<String> pages, String editorTitle,
+                            Quest q, Npc n, java.util.function.Consumer<Player> back) {
+        List<String> lore = new ArrayList<>();
+        if (pages.isEmpty()) lore.add("&7(비어 있음)");
+        for (int i = 0; i < Math.min(5, pages.size()); i++) {
+            String t = T.plain(pages.get(i));
+            lore.add("&7" + (i + 1) + ". &f" + (t.length() > 24 ? t.substring(0, 24) + "…" : t));
+        }
+        if (pages.size() > 5) lore.add("&7…");
+        lore.add(hint);
+        lore.add("");
+        lore.add("&e좌클릭: 채팅으로 한 번에 쓰기 &8(| 로 장 나누기)");
+        lore.add("&e우클릭: 한 장씩 고치기");
+        set(slot, T.item(Material.WRITABLE_BOOK, title + " &f" + pages.size() + "장", lore), (p, c) -> {
+            if (c.isRightClick()) {
+                go(p, text(plugin, editorTitle, pages, q, n, () -> back.accept(p)));
+                return;
+            }
+            ask(p, "&f대사를 입력하세요. &7장 나누기: &f| &7(예: 안녕하세요 | 부탁이 있어요)", t -> {
+                pages.clear();
+                for (String part : t.split("\\|")) if (!part.isBlank()) pages.add(part.trim());
+                if (n != null) plugin.store().saveNpcs();
+                else plugin.store().saveQuests();
+            });
+        });
+    }
+
+    /** 우클릭한 몹 -> 이미 있는 NPC, 없으면 새로 등록 */
+    private Npc npcFromMob(Player p, Entity ent) {
+        if (ent == null) return null;
+        String mythic = plugin.hooks().mobType(ent);
+        String plainName = ent.customName() == null ? "" : T.stripLevel(T.plain(ent.customName()));
+        Npc found = plugin.store().npcByMob(mythic, plainName);
+        if (found != null) return found;
+        String mob = mythic != null ? mythic : plainName;
+        if (mob == null || mob.isEmpty()) {
+            plugin.msg(p, "&cMythicMobs 몹이나 이름 있는 몹이 아니에요.");
+            return null;
+        }
+        String display = !plainName.isEmpty() ? plainName : mob;
+        String id = uniqueId(Store.safeId(display), plugin.store().npcs().keySet());
+        Npc n = new Npc(id);
+        n.name = "&f" + display;
+        n.mob = mob;
+        plugin.store().npcs().put(id, n);
+        plugin.store().saveNpcs();
+        plugin.msg(p, "&7새 NPC 로 등록했어요: &f" + display + " &8(이름은 NPC 관리에서 바꿀 수 있어요)");
+        return n;
     }
 
     private void back(Player p) {
@@ -464,24 +474,7 @@ public final class AdminGui implements InventoryHolder {
         return l;
     }
 
-    private static List<String> preview(List<String> pages) {
-        List<String> l = new ArrayList<>();
-        if (pages.isEmpty()) l.add("&7(비어 있음)");
-        for (int i = 0; i < Math.min(4, pages.size()); i++) {
-            String s = T.plain(pages.get(i));
-            l.add("&7" + (i + 1) + ". &f" + (s.length() > 24 ? s.substring(0, 24) + "…" : s));
-        }
-        if (pages.size() > 4) l.add("&7…");
-        l.add("");
-        l.add("&e클릭: 편집");
-        return l;
-    }
 
-    private static List<String> withHint(List<String> lore, String hint) {
-        List<String> l = new ArrayList<>(lore);
-        l.add(l.size() - 2, hint);
-        return l;
-    }
 
     // ------------------------------------------------------------------ 목표
 
@@ -491,7 +484,7 @@ public final class AdminGui implements InventoryHolder {
             Quest.Objective o = q.objectives.get(i);
             int idx = i;
             List<String> lore = new ArrayList<>();
-            ItemStack icon;
+            ItemStack icon = new ItemStack(Material.IRON_SWORD);
             switch (o.type) {
                 case KILL -> {
                     lore.add("&7몬스터 처치  &8대상: &f" + o.target);
@@ -508,14 +501,6 @@ public final class AdminGui implements InventoryHolder {
                     lore.add("&e쉬프트+좌클릭: 가져가기 켜기/끄기");
                     icon = o.item.clone();
                     icon.setAmount(1);
-                }
-                default -> {
-                    Npc n = plugin.store().npc(o.target);
-                    lore.add("&7NPC 와 대화  &8NPC: &f" + (n == null ? "&c없음 (" + o.target + ")" : T.plain(n.name)));
-                    lore.add("&7그 NPC 대사: &f" + o.talk.size() + "장");
-                    lore.add("");
-                    lore.add("&e좌클릭: 그 NPC 대사 편집");
-                    icon = new ItemStack(Material.WRITABLE_BOOK);
                 }
             }
             lore.add("&e우클릭: 표시 이름 바꾸기 &8(- 입력 = 자동)");
@@ -541,9 +526,6 @@ public final class AdminGui implements InventoryHolder {
                     o.take = !o.take;
                     saveQ();
                     refresh();
-                } else if (o.type == Quest.Type.TALK) {
-                    go(p, text(plugin, "대화 목표", o.talk, q, null,
-                            () -> new AdminGui(plugin, Page.OBJECTIVES, q, null).open(p)));
                 } else {
                     ask(p, "&f" + (o.type == Quest.Type.KILL ? "마리 수" : "개수") + "를 입력하세요.", text -> {
                         o.amount = Math.max(1, Integer.parseInt(text.trim()));
@@ -592,13 +574,6 @@ public final class AdminGui implements InventoryHolder {
                         saveQ();
                     });
                 });
-        set(51, T.item(Material.WRITABLE_BOOK, "&aNPC 와 대화 추가", List.of("&7말을 걸어야 하는 NPC 를 골라요")),
-                (p, c) -> go(p, pick(plugin, Page.PICK_NPC, q, null, id -> {
-                    Quest.Objective o = new Quest.Objective(Quest.Type.TALK);
-                    o.target = id;
-                    q.objectives.add(o);
-                    saveQ();
-                }, () -> new AdminGui(plugin, Page.OBJECTIVES, q, null).open(p))));
         backButton(() -> {});
         actions.put(45, (p, c) -> go(p, new AdminGui(plugin, Page.QUEST, q, null)));
     }

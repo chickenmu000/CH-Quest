@@ -61,37 +61,21 @@ public final class QuestService {
 
     // ---------------------------------------------------------------- NPC 대화
 
-    /** NPC 에게 말 걸기 */
+    /**
+     * NPC 에게 말 걸기
+     *   1) 목표를 다 채운 퀘스트 -> 완료 대사 -> [보상 받기]
+     *   2) 받을 수 있는 퀘스트 -> 시작 대사 -> [수락한다] [거절한다]
+     *   3) 진행 중인 퀘스트 -> 남은 목표 안내
+     *   4) 아무것도 없으면 NPC 기본 대사
+     */
     public void talk(Player p, Npc npc, Entity entity) {
         PlayerData d = data(p);
         Dialogue dlg = plugin.dialogue();
         String speaker = npc.name;
 
-        // 1) 이 NPC 와 대화하기 목표
-        List<Dialogue.Step> talkSteps = new ArrayList<>();
-        for (Map.Entry<String, int[]> e : new ArrayList<>(d.active.entrySet())) {
-            Quest q = plugin.store().quest(e.getKey());
-            if (q == null) continue;
-            int[] pr = d.progress(q.id, q.objectives.size());
-            for (int i = 0; i < q.objectives.size(); i++) {
-                Quest.Objective o = q.objectives.get(i);
-                if (o.type != Quest.Type.TALK || !o.target.equals(npc.id) || pr[i] >= 1) continue;
-                pr[i] = 1;
-                d.dirty = true;
-                talkSteps.addAll(Dialogue.pages(o.talk, "&7(이야기를 나눴다)", null));
-                p.sendActionBar(T.c("&e" + T.plain(q.name) + " &7- &f" + label(o) + " &a완료"));
-            }
-        }
-        if (!talkSteps.isEmpty()) {
-            dlg.open(p, speaker, entity, talkSteps);
-            updateTracker(p);
-            return;
-        }
-
-        // 2) 완료 보고
         for (String id : new ArrayList<>(d.active.keySet())) {
             Quest q = plugin.store().quest(id);
-            if (q == null || !q.endNpc().equals(npc.id) || !isComplete(p, q)) continue;
+            if (q == null || !q.npc.equals(npc.id) || !isComplete(p, q)) continue;
             List<Dialogue.Choice> ch = List.of(new Dialogue.Choice("&a보상 받기", () -> {
                 turnIn(p, q);
                 dlg.close(p);
@@ -100,33 +84,27 @@ public final class QuestService {
             return;
         }
 
-        // 3) 기본 대화 + 선택지
-        dlg.open(p, speaker, entity, Dialogue.pages(npc.greeting, "...", menu(p, npc, entity)));
-    }
-
-    /** NPC 선택지: 받을 수 있는 퀘스트 / 진행 중 / 이야기 / 대화 종료 */
-    private List<Dialogue.Choice> menu(Player p, Npc npc, Entity entity) {
-        PlayerData d = data(p);
-        Dialogue dlg = plugin.dialogue();
-        List<Dialogue.Choice> ch = new ArrayList<>();
         for (Quest q : plugin.store().quests().values()) {
-            if (!q.npc.equals(npc.id) || d.active.containsKey(q.id)) continue;
-            if (deny(p, q) != null) continue;
-            ch.add(new Dialogue.Choice("&6[!] &f" + q.name, () -> dlg.continueWith(p, offer(p, q))));
+            if (!q.npc.equals(npc.id) || d.active.containsKey(q.id) || deny(p, q) != null) continue;
+            dlg.open(p, speaker, entity, offer(p, q));
+            return;
         }
+
         for (String id : d.active.keySet()) {
             Quest q = plugin.store().quest(id);
-            if (q == null || !q.endNpc().equals(npc.id)) continue;
-            ch.add(new Dialogue.Choice("&7[진행 중] &f" + q.name, () -> dlg.continueWith(p,
-                    Dialogue.pages(q.progressTalk, "아직 끝나지 않았나요? 기다리고 있을게요.", null))));
+            if (q == null || !q.npc.equals(npc.id)) continue;
+            int[] pr = d.progress(q.id, q.objectives.size());
+            StringBuilder sb = new StringBuilder("아직 끝나지 않았나요?");
+            for (int i = 0; i < q.objectives.size(); i++) {
+                Quest.Objective o = q.objectives.get(i);
+                sb.append("\\n&7- ").append(label(o)).append(" &f").append(Math.min(current(p, o, pr[i]), need(o)))
+                        .append("&7/&f").append(need(o));
+            }
+            dlg.open(p, speaker, entity, Dialogue.pages(List.of(sb.toString()), "...", null));
+            return;
         }
-        for (Npc.Topic t : npc.topics) {
-            ch.add(new Dialogue.Choice("&f" + t.label, () -> dlg.continueWith(p,
-                    Dialogue.pages(t.pages, "...", menu(p, npc, entity)))));
-        }
-        if (ch.isEmpty()) return null; // 선택지 없음 -> 대사만 넘기고 끝
-        ch.add(new Dialogue.Choice("&7대화 종료", () -> dlg.close(p)));
-        return ch;
+
+        dlg.open(p, speaker, entity, Dialogue.pages(npc.greeting, "...", null));
     }
 
     private List<Dialogue.Step> offer(Player p, Quest q) {
@@ -143,8 +121,7 @@ public final class QuestService {
                     dlg.close(p);
                 }),
                 new Dialogue.Choice("&7거절한다", () -> dlg.close(p)));
-        List<String> talk = q.startTalk.isEmpty() ? q.description : q.startTalk;
-        return Dialogue.pages(talk, "부탁할 일이 있어요.", ch);
+        return Dialogue.pages(q.startTalk, "부탁할 일이 있어요.", ch);
     }
 
     // ---------------------------------------------------------------- 수락 · 포기
@@ -194,10 +171,6 @@ public final class QuestService {
         return switch (o.type) {
             case KILL -> (o.target.equals("*") ? "아무 몬스터" : o.target) + " 처치";
             case ITEM -> T.itemName(o.item) + " 가져오기";
-            case TALK -> {
-                Npc n = plugin.store().npc(o.target);
-                yield (n == null ? o.target : T.plain(n.name)) + "에게 말 걸기";
-            }
         };
     }
 
@@ -205,13 +178,12 @@ public final class QuestService {
     public int current(Player p, Quest.Objective o, int stored) {
         return switch (o.type) {
             case KILL -> stored;
-            case TALK -> Math.min(1, stored);
             case ITEM -> count(p, o.item);
         };
     }
 
     public int need(Quest.Objective o) {
-        return o.type == Quest.Type.TALK ? 1 : o.amount;
+        return o.amount;
     }
 
     public boolean isComplete(Player p, Quest q) {
@@ -335,7 +307,7 @@ public final class QuestService {
                 if (q == null) continue;
                 boolean ready = isComplete(p, q);
                 if (ready && d.readyNotified.add(id)) {
-                    Npc n = plugin.store().npc(q.endNpc());
+                    Npc n = plugin.store().npc(q.npc);
                     p.sendMessage(T.c("&6[퀘스트] &f" + q.name + " &a목표 완료! &7"
                             + (n == null ? "" : T.plain(n.name) + "에게 돌아가세요.")));
                     p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.6f, 1.6f);
@@ -363,7 +335,7 @@ public final class QuestService {
             boolean ready = isComplete(p, q);
             sb.append('|').append(clean(T.legacy(q.name))).append('\u001E').append(ready ? '1' : '0');
             if (ready) {
-                Npc n = plugin.store().npc(q.endNpc());
+                Npc n = plugin.store().npc(q.npc);
                 sb.append('\u001E').append(clean((n == null ? "NPC" : T.plain(n.name)) + "에게 돌아가기"))
                         .append('\u001F').append(1).append('\u001F').append(1);
                 continue;
