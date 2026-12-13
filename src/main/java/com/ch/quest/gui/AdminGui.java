@@ -593,7 +593,7 @@ public final class AdminGui implements InventoryHolder {
                     q.gold = Math.max(0, Double.parseDouble(text.trim().replace(",", "")));
                     saveQ();
                 }));
-        set(40, T.item(Material.EXPERIENCE_BOTTLE, "&a경험치 &f" + q.exp, List.of("&7바닐라 경험치 (포인트)", "", "&e클릭: 입력")),
+        set(40, T.item(Material.EXPERIENCE_BOTTLE, "&a경험치 &f" + q.exp, List.of("&7CH-Play 있으면 개척 경험치, 없으면 바닐라 경험치", "", "&e클릭: 입력")),
                 (p, c) -> ask(p, "&f경험치를 입력하세요.", text -> {
                     q.exp = Math.max(0, Integer.parseInt(text.trim().replace(",", "")));
                     saveQ();

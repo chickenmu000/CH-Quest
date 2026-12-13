@@ -275,8 +275,11 @@ public final class QuestService {
             lines.add("&6골드 &f" + T.money(q.gold));
         }
         if (q.exp > 0) {
-            p.giveExp(q.exp);
-            lines.add("&a경험치 &f" + q.exp);
+            if (pioneerExp(p, q.exp)) lines.add("&b개척 경험치 &f" + q.exp);
+            else {
+                p.giveExp(q.exp);
+                lines.add("&a경험치 &f" + q.exp);
+            }
         }
         for (ItemStack it : q.items) {
             if (it == null) continue;
@@ -359,5 +362,18 @@ public final class QuestService {
 
     private static String clean(String s) {
         return s.replace('|', '¦').replace('\u001E', ' ').replace('\u001F', ' ');
+    }
+
+    /** CH-Play 가 있으면 개척 레벨 경험치로 줘요 */
+    private static boolean pioneerExp(org.bukkit.entity.Player p, int amount) {
+        if (org.bukkit.Bukkit.getPluginManager().getPlugin("CH-Play") == null) return false;
+        try {
+            Class<?> c = Class.forName("com.ch.play.tech.PioneerService", true,
+                    org.bukkit.Bukkit.getPluginManager().getPlugin("CH-Play").getClass().getClassLoader());
+            Object r = c.getMethod("give", org.bukkit.entity.Player.class, int.class).invoke(null, p, amount);
+            return Boolean.TRUE.equals(r);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            return false;
+        }
     }
 }

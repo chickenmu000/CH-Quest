@@ -1,11 +1,11 @@
 name: CH-Quest
 main: com.ch.quest.CHQuest
-version: '2.1.0'
+version: '2.2.0'
 api-version: '1.21'
 author: chickenmu000
 description: NPC 대화 + 퀘스트 (MythicMobs NPC, 클라 모드 대화창)
 depend: [CH-RPGcore]
-softdepend: [MythicMobs, Vault]
+softdepend: [MythicMobs, Vault, CH-Play]
 commands:
   퀘스트:
     description: 진행 중인 퀘스트 보기 / 포기
